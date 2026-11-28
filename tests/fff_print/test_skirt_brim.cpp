@@ -3,6 +3,7 @@
 #include "libslic3r/GCodeReader.hpp"
 #include "libslic3r/Config.hpp"
 #include "libslic3r/Geometry.hpp"
+#include "libslic3r/PresetBundle.hpp"
 
 #include <cmath>
 #include <boost/algorithm/string.hpp>
@@ -70,10 +71,14 @@ TEST_CASE("Skirt height is honored", "[Skirt]") {
 }
 
 SCENARIO("Original Slic3r Skirt/Brim tests", "[SkirtBrim]") {
-    GIVEN("A default configuration") {
-	    DynamicPrintConfig config = Slic3r::DynamicPrintConfig::full_print_config();
-		config.set_num_extruders(4);
+    GIVEN("Four filaments feeding one nozzle") {
+        PresetBundle presets;
+        presets.set_num_filaments(4);
+        DynamicPrintConfig config = presets.full_config();
 		config.set_deserialize_strict({
+            { "single_extruder_multi_material", true },
+            { "filament_map_mode", "Manual" },
+            { "filament_nozzle_map", "1,1,1,1" },
 			{ "support_speed", 		99 },
 			{ "initial_layer_print_height", 			0.3 },
         	// avoid altering speeds unexpectedly
@@ -230,9 +235,20 @@ SCENARIO("Original Slic3r Skirt/Brim tests", "[SkirtBrim]") {
 				{ "machine_start_gcode",				"T[initial_tool]\n" }
         	});
 
-            THEN("overhang generates?") {
-            	//FIXME does it make sense?
-                REQUIRE(! Slic3r::Test::slice({TestMesh::overhang}, config).empty());
+            THEN("The overhang slices with the assigned wall and infill filaments") {
+                Print print;
+                Model model;
+                init_print({TestMesh::overhang}, print, model, config);
+                REQUIRE(print.objects().size() == 1);
+                const auto &object = *print.objects().front();
+                REQUIRE(object.config().support_filament.value == 2);
+                REQUIRE(object.num_printing_regions() == 1);
+                const auto &region = object.printing_region(0).config();
+                REQUIRE(region.wall_filament.value == 1);
+                REQUIRE(region.sparse_infill_filament.value == 3);
+                REQUIRE(!Slic3r::Test::gcode(print).empty());
+                const std::vector<unsigned int> expected_filaments{0, 2};
+                REQUIRE(print.get_slice_used_filaments(false) == expected_filaments);
             }
 
             // config.set("enable_support", true);      // to prevent speeds to be altered

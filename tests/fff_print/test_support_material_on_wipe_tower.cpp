@@ -1,6 +1,7 @@
 #include <catch2/catch.hpp>
 
 #include "libslic3r/Print.hpp"
+#include "libslic3r/PresetBundle.hpp"
 
 #include "test_data.hpp"
 
@@ -11,8 +12,9 @@ namespace {
 
 DynamicPrintConfig make_wipe_tower_support_config(unsigned num_filaments)
 {
-    DynamicPrintConfig config = DynamicPrintConfig::full_print_config();
-    config.set_num_filaments(num_filaments);
+    PresetBundle presets;
+    presets.set_num_filaments(num_filaments);
+    DynamicPrintConfig config = presets.full_config();
 
     std::vector<double> filament_diameters(num_filaments, 1.75);
     std::vector<std::string> filament_colours;
@@ -81,14 +83,14 @@ void init_support_on_wipe_tower_print(
 void set_filament_is_support(DynamicPrintConfig &config, unsigned filament_idx, bool is_support)
 {
     auto *opt = config.option<ConfigOptionBools>("filament_is_support", true);
-    opt->get_at(filament_idx) = is_support;
+    opt->values.at(filament_idx) = is_support;
 }
 
 void set_mixed_filament(DynamicPrintConfig &config, unsigned filament_idx, const std::string &components, const std::string &ratios)
 {
-    config.option<ConfigOptionBools>("filament_is_mixed", true)->get_at(filament_idx) = true;
-    config.option<ConfigOptionStrings>("filament_mixed_components", true)->get_at(filament_idx) = components;
-    config.option<ConfigOptionStrings>("filament_mixed_sublayer_ratios", true)->get_at(filament_idx) = ratios;
+    config.option<ConfigOptionBools>("filament_is_mixed", true)->values.at(filament_idx) = true;
+    config.option<ConfigOptionStrings>("filament_mixed_components", true)->values.at(filament_idx) = components;
+    config.option<ConfigOptionStrings>("filament_mixed_sublayer_ratios", true)->values.at(filament_idx) = ratios;
     config.set_key_value("enable_mixed_color_sublayer", new ConfigOptionBool(true));
 }
 
@@ -203,7 +205,9 @@ TEST_CASE("used mixed filament components generate a wipe tower", "[SupportMater
         m.objects.front()->config.set_key_value("enable_support", new ConfigOptionBool(false));
     });
 
-    REQUIRE(print.extruders().size() == 1);
+    REQUIRE(print.extruders() == std::vector<unsigned int>{2});
+    REQUIRE(print.config().filament_is_mixed.values.at(2));
+    REQUIRE(print.config().filament_mixed_components.values.at(2) == "1,2");
     REQUIRE(print.has_wipe_tower());
 
     print.process();
