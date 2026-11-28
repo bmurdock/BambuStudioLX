@@ -1,1 +1,2 @@
 deps/OpenMeshCraft/*.patch text eol=lf
+deps/Boost/*.patch text eol=lf
