@@ -1,0 +1,60 @@
+diff --git a/src/OpenMeshCraft/Utils/Label.h b/src/OpenMeshCraft/Utils/Label.h
+index cc35410..abf52d8 100644
+--- a/src/OpenMeshCraft/Utils/Label.h
++++ b/src/OpenMeshCraft/Utils/Label.h
+@@ -7,7 +7,7 @@
+ #include <vector>
+ 
+ #ifdef _MSC_VER
+-  #include <intrin.h>
++  #include <bit>
+ #endif
+ 
+ namespace OMC {
+@@ -192,7 +192,7 @@ private:
+   static size_t popcount(uint64_t x)
+   {
+ #ifdef _MSC_VER
+-    return size_t(__popcnt64(x));
++    return size_t(std::popcount(x));
+ #else
+     return size_t(__builtin_popcountll(x));
+ #endif
+@@ -201,9 +201,7 @@ private:
+   static size_t ctz(uint64_t x)
+   {
+ #ifdef _MSC_VER
+-    unsigned long idx;
+-    _BitScanForward64(&idx, x);
+-    return size_t(idx);
++    return size_t(std::countr_zero(x));
+ #else
+     return size_t(__builtin_ctzll(x));
+ #endif
+diff --git a/src/OpenMeshCraft/Utils/Logger.cpp b/src/OpenMeshCraft/Utils/Logger.cpp
+index 03a72ba..860b0d3 100644
+--- a/src/OpenMeshCraft/Utils/Logger.cpp
++++ b/src/OpenMeshCraft/Utils/Logger.cpp
+@@ -2,6 +2,11 @@
+ 
+ #include <iostream>
+ 
++#ifdef _MSC_VER
++  #include <windows.h>
++  #include <psapi.h>
++#endif
++
+ namespace OMC {
+ 
+ void Logger::trace(OMC_UNUSED const std::string &msg)
+@@ -55,10 +60,6 @@ Logger::elapsed(const std::chrono::steady_clock::time_point &last)
+ 
+ #ifdef _MSC_VER
+ 
+-  #include <windows.h>
+-
+-  #include <psapi.h>
+-
+ // To ensure correct resolution of symbols, add Psapi.lib to TARGETLIBS
+ // and compile with -DPSAPI_VERSION=1
+ 

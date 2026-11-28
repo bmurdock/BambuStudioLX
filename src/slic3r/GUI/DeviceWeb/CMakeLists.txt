@@ -97,23 +97,16 @@ function(prepare_node_env)
 
         message(STATUS "Extracting Node.js...")
         if(WIN32)
-            execute_process(
-                COMMAND powershell -NoProfile -Command
-                        "Expand-Archive -Path '${NODE_CACHE_DIR}/${NODE_ARCHIVE_NAME}' -DestinationPath '${NODE_CACHE_DIR}' -Force"
-                WORKING_DIRECTORY "${NODE_CACHE_DIR}"
-                RESULT_VARIABLE extract_result
-                OUTPUT_VARIABLE extract_output
-                ERROR_VARIABLE extract_error
-            )
+            set(extract_command "${CMAKE_COMMAND}" -E tar)
         else()
-            execute_process(
-                COMMAND tar -xf "${NODE_ARCHIVE_NAME}"
-                WORKING_DIRECTORY "${NODE_CACHE_DIR}"
-                RESULT_VARIABLE extract_result
-                OUTPUT_VARIABLE extract_output
-                ERROR_VARIABLE extract_error
-            )
+            set(extract_command tar)
         endif()
+        execute_process(
+            COMMAND ${extract_command} xf "${NODE_ARCHIVE_NAME}"
+            WORKING_DIRECTORY "${NODE_CACHE_DIR}"
+            RESULT_VARIABLE extract_result
+            ERROR_VARIABLE extract_error
+        )
 
         if(NOT extract_result EQUAL 0)
             message(FATAL_ERROR "Failed to extract Node.js archive: ${extract_error}")
@@ -391,6 +384,32 @@ list(APPEND SLIC3R_GUI_SOURCES
     GUI/DeviceWeb/ViewModels/DevicePage/ConnectedSlots/PageConnectedSlots.cpp
     GUI/DeviceWeb/ViewModels/DevicePage/ConnectedSlots/PageConnectedSlots.hpp
     GUI/DeviceWeb/ViewModels/DevicePage/ConnectedSlots/Schema.hpp
+    GUI/DeviceWeb/ViewModels/DevicePage/ControlPanel/ViewModel.cpp
+    GUI/DeviceWeb/ViewModels/DevicePage/ControlPanel/ViewModel.hpp
+    GUI/DeviceWeb/ViewModels/DevicePage/ControlPanel/ViewModelActions.cpp
+    GUI/DeviceWeb/ViewModels/DevicePage/ControlPanel/ViewModelActions.hpp
+    GUI/DeviceWeb/ViewModels/DevicePage/ControlPanel/ViewModelExtruderStateBuilder.cpp
+    GUI/DeviceWeb/ViewModels/DevicePage/ControlPanel/ViewModelExtruderStateBuilder.hpp
+    GUI/DeviceWeb/ViewModels/DevicePage/ControlPanel/ViewModelStateBuilder.cpp
+    GUI/DeviceWeb/ViewModels/DevicePage/ControlPanel/ViewModelStateBuilder.hpp
+    GUI/DeviceWeb/ViewModels/DevicePage/ControlPanel/Schema.hpp
+    GUI/DeviceWeb/ViewModels/DevicePage/ControlPanel/Schema2Json.cpp
+    GUI/DeviceWeb/ViewModels/DevicePage/FilamentLoad/ViewModel.cpp
+    GUI/DeviceWeb/ViewModels/DevicePage/FilamentLoad/ViewModel.hpp
+    GUI/DeviceWeb/ViewModels/DevicePage/FilamentLoad/ViewModelActions.cpp
+    GUI/DeviceWeb/ViewModels/DevicePage/FilamentLoad/ViewModelActions.hpp
+    GUI/DeviceWeb/ViewModels/DevicePage/FilamentLoad/ViewModelStateBuilder.cpp
+    GUI/DeviceWeb/ViewModels/DevicePage/FilamentLoad/ViewModelStateBuilder.hpp
+    GUI/DeviceWeb/ViewModels/DevicePage/FilamentLoad/Schema.hpp
+    GUI/DeviceWeb/ViewModels/DevicePage/FilamentLoad/Schema2Json.cpp
+    GUI/DeviceWeb/ViewModels/DevicePage/HotendRack/ViewModel.cpp
+    GUI/DeviceWeb/ViewModels/DevicePage/HotendRack/ViewModel.hpp
+    GUI/DeviceWeb/ViewModels/DevicePage/HotendRack/ViewModelActions.cpp
+    GUI/DeviceWeb/ViewModels/DevicePage/HotendRack/ViewModelActions.hpp
+    GUI/DeviceWeb/ViewModels/DevicePage/HotendRack/ViewModelStateBuilder.cpp
+    GUI/DeviceWeb/ViewModels/DevicePage/HotendRack/ViewModelStateBuilder.hpp
+    GUI/DeviceWeb/ViewModels/DevicePage/HotendRack/Schema.hpp
+    GUI/DeviceWeb/ViewModels/DevicePage/HotendRack/Schema2Json.cpp
     GUI/DeviceWeb/ViewModels/PrintQueue/PrintQueueVM.cpp
     GUI/DeviceWeb/ViewModels/PrintQueue/PrintQueueVM.hpp
 )

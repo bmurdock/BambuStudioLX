@@ -1,4 +1,5 @@
 #include "HttpServer.hpp"
+#include "TicketLoginGuard.hpp"
 #include "GUI_App.hpp"
 #include "slic3r/Utils/Http.hpp"
 #include "slic3r/Utils/NetworkAgent.hpp"
@@ -172,6 +173,9 @@ namespace GUI {
         return out;
     }
 
+static void perform_ticket_login(const std::shared_ptr<TicketLoginGuard>& logins, const std::string& ticket,
+                                 bool close_dialog, TicketLoginGuard::OnComplete on_complete = {});
+
 HttpServer::HttpServer()
 {
 
@@ -188,7 +192,6 @@ void HttpServer::start()
     if (running_.exchange(true)) return;
 
     using tcp = boost::asio::ip::tcp;
-    guard_    = std::make_unique<boost::asio::executor_work_guard<decltype(io_.get_executor())>>(io_.get_executor());
 
     tcp::endpoint ep{boost::asio::ip::make_address("127.0.0.1"), LOCALHOST_PORT};
     boost::system::error_code ec;
@@ -197,27 +200,45 @@ void HttpServer::start()
     acceptor_.bind(ep, ec);
     acceptor_.listen(boost::asio::socket_base::max_listen_connections, ec);
 
+    ensure_worker();
     do_accept();
+}
+
+void HttpServer::ensure_worker()
+{
+    if (worker_.joinable()) return;
+    ticket_logins_ = std::make_shared<TicketLoginGuard>();
+    guard_ = std::make_unique<boost::asio::executor_work_guard<decltype(io_.get_executor())>>(io_.get_executor());
     worker_ = boost::thread([this] { io_.run(); });
+}
+
+void HttpServer::submit_ticket_login(std::string ticket)
+{
+    ensure_worker();
+    boost::asio::post(io_, [this, ticket = std::move(ticket)] {
+        perform_ticket_login(ticket_logins_, ticket, /*close_dialog=*/false);
+    });
 }
 
 void HttpServer::stop()
 {
-    if (!running_.exchange(false)) return;
+    running_.store(false);
+    if (!worker_.joinable()) return;
     boost::asio::post(io_, [this] {
         boost::system::error_code ec;
         acceptor_.close(ec);
         io_.stop();
     });
     if (guard_) guard_.reset();
-    if (worker_.joinable()) worker_.join();
+    worker_.join();
+    ticket_logins_.reset();
     io_.restart();
 }
 
 void HttpServer::do_accept()
 {
     auto handler = [this](boost::system::error_code ec, boost::asio::ip::tcp::socket s) {
-        if (!ec && running_) { std::make_shared<session>(std::move(s))->run(); }
+        if (!ec && running_) { std::make_shared<session>(std::move(s), ticket_logins_)->run(); }
         if (running_) do_accept();
     };
     acceptor_.async_accept(handler);
@@ -351,39 +372,22 @@ void session::do_write_302(LoginParams params, bool result)
 
 void session::handle_login()
 {
-    using namespace boost::beast;
-    using http::field;
-    using http::status;
-    using http::string_body;
-
     BOOST_LOG_TRIVIAL(info) << "third_party_login: new request received";
 
     auto login_params = parse_login_params(req_);
 
     if (login_params) {
-        auto login_info = TicketLoginTask::perform_sync(login_params->ticket);
-        if (login_info.empty()) {
-            BOOST_LOG_TRIVIAL(info) << "third_party_login: login info empty, login failed";
+        auto logins = m_ticket_logins.lock();
+        if (!logins) {
             do_write_302(*login_params, false);
+            return;
         }
-        else {
-            // Account transitions and filament callbacks share the UI thread.
-            // Drain the previous session before changing the plugin identity.
-            auto self = shared_from_this();
-            GUI::wxGetApp().CallAfter([self, login_info, params = *login_params] {
-                auto& app = GUI::wxGetApp();
-                if (app.is_closing()) return;
-                app.reset_filament_session();
-                auto* agent = app.getAgent();
-                if (agent) agent->change_user(login_info);
-                const bool logged_in = agent && agent->is_user_login();
-                if (logged_in) app.request_user_login(1);
-                app.ShowUserLogin(false);
-                boost::asio::post(self->socket_.get_executor(), [self, params, logged_in] {
-                    self->do_write_302(params, logged_in);
-                });
+        auto self = shared_from_this();
+        perform_ticket_login(logins, login_params->ticket, /*close_dialog=*/true, [self, params = *login_params](bool success) {
+            boost::asio::post(self->socket_.get_executor(), [self, params, success] {
+                self->do_write_302(params, success);
             });
-        }
+        });
     }
     else {
         BOOST_LOG_TRIVIAL(info) << "third_party_login: login param empty, login failed";
@@ -498,34 +502,48 @@ void session::handle_request()
     }
 }
 
-std::string TicketLoginTask::perform_sync(const std::string &ticket)
+static std::optional<std::string> do_request_login_info(const std::string &ticket);
+
+static void perform_ticket_login(const std::shared_ptr<TicketLoginGuard>& logins, const std::string& ticket,
+                                 bool close_dialog, TicketLoginGuard::OnComplete on_complete)
 {
+    if (wxGetApp().is_closing() || !logins->try_begin(ticket, std::move(on_complete)))
+        return;
     auto login_info = do_request_login_info(ticket);
-    if (login_info)
-        return (*login_info);
-    else
-        return {};
-}
+    if (!login_info) {
+        logins->finish(ticket, false);
+        return;
+    }
 
-void TicketLoginTask::perform_async(const std::string &ticket, std::function<void(std::string)> cb)
-{
-    boost::thread([cb = std::move(cb), ticket]() {
-        auto login_info = do_request_login_info(ticket);
-        auto result     = login_info ? *login_info : std::string();
-        if (wxTheApp) {
-            wxTheApp->CallAfter([cb, result = std::move(result)]() mutable { cb(std::move(result)); });
-        } else {
-            cb(result);
+    wxGetApp().CallAfter([logins = std::weak_ptr<TicketLoginGuard>(logins), ticket,
+                         login_info = std::move(*login_info), close_dialog]() mutable {
+        auto& app = wxGetApp();
+        if (app.is_closing() || logins.expired()) return;
+
+        bool success = false;
+        try {
+            if (auto* agent = app.getAgent()) {
+                // Drain the previous session on the UI thread before changing the plugin identity.
+                app.reset_filament_session();
+                success = agent->change_user(std::move(login_info)) == 0 && agent->is_user_login();
+                if (success) app.request_user_login(1);
+            }
+            if (close_dialog) app.ShowUserLogin(false);
+        } catch (const std::exception& e) {
+            BOOST_LOG_TRIVIAL(error) << "ticket_login: could not apply login: " << e.what();
         }
-    }).detach();
+        if (auto pending = logins.lock()) pending->finish(ticket, success);
+    });
 }
 
-std::optional<std::string> TicketLoginTask::do_request_login_info(const std::string &ticket)
+static std::optional<std::string> do_request_login_info(const std::string &ticket)
 {
     try
     {
         NetworkAgent *agent = wxGetApp().getAgent();
-        unsigned int  http_code;
+        if (!agent)
+            return std::nullopt;
+        unsigned int  http_code = 0;
         std::string   http_body;
         if (agent->get_my_token(ticket, &http_code, &http_body) < 0) {
             BOOST_LOG_TRIVIAL(info) << "third_party_login: get_my_token failed " << KV(log_key::http_code, http_code);

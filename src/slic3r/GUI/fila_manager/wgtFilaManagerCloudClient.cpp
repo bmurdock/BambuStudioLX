@@ -49,6 +49,14 @@ NetworkAgent* get_agent()
     return wxGetApp().getAgent();
 }
 
+bool session_is_current(const std::shared_ptr<std::atomic<std::uint64_t>>& generation,
+                        std::uint64_t expected, const std::string& user_id)
+{
+    if (generation->load() != expected) return false;
+    auto* agent = get_agent();
+    return agent && agent->is_user_login() && agent->get_user_id() == user_id;
+}
+
 } // namespace
 
 wgtFilaManagerCloudClient::~wgtFilaManagerCloudClient() { shutdown(); }
@@ -63,6 +71,16 @@ void wgtFilaManagerCloudClient::shutdown()
 {
     ++*m_generation;
     m_worker.shutdown();
+}
+
+void wgtFilaManagerCloudClient::call_after_for_session(std::function<void()> fn) const
+{
+    auto* agent = get_agent();
+    if (!agent || !agent->is_user_login() || !fn) return;
+    wxTheApp->CallAfter([generation = m_generation, expected = m_generation->load(),
+                         user_id = agent->get_user_id(), fn = std::move(fn)]() {
+        if (session_is_current(generation, expected, user_id)) fn();
+    });
 }
 
 void wgtFilaManagerCloudClient::dispatch_agent_request(
@@ -97,9 +115,7 @@ void wgtFilaManagerCloudClient::dispatch_agent_request(
                         parsed = std::move(parsed), on_ok = std::move(on_ok), on_err = std::move(on_err)]() mutable {
             // This guard is evaluated before touching owners captured by the
             // callbacks, including after shutdown with a queued UI reply.
-            if (generation->load() != expected) return;
-            auto* current_agent = get_agent();
-            if (!current_agent || !current_agent->is_user_login() || current_agent->get_user_id() != user_id) return;
+            if (!session_is_current(generation, expected, user_id)) return;
             if (ret == BAMBU_NETWORK_SUCCESS) {
                 emit_http_debug("info", "NetworkAgent " + action + " success",
                                 "Filament cloud request completed", {{"action", action}, {"response", parsed}});

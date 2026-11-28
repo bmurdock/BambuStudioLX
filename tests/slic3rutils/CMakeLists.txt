@@ -4,9 +4,11 @@ add_executable(${_TEST_NAME}_tests
     device_http_server_tests.cpp
     certificate_verify_tests.cpp
     http_transport_tests.cpp
+    ticket_login_guard_tests.cpp
     helio_retry_policy_tests.cpp
     helio_support_data_tests.cpp
     helio_recent_runs_tests.cpp
+    webview_security_tests.cpp
     )
 
 target_link_libraries(${_TEST_NAME}_tests test_gui)

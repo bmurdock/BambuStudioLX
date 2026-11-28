@@ -39,6 +39,24 @@ TEST_CASE("Inventory tray labels do not require a GUI and reject invalid identif
     REQUIRE(format_tray_label(615) == "Z");
 }
 
+TEST_CASE("Legacy external mounts and typed AMS mounts retain their tray labels", "[fila_manager][tray_label]")
+{
+    auto external = FilamentSpool::from_json({{"ams_id", -1}, {"slot_id", "254"}});
+    REQUIRE(external.ams_id == 254);
+    REQUIRE(external.slot_id == "0");
+    REQUIRE(external.ams_type == static_cast<int>(Slic3r::DevAmsType::EXT_SPOOL));
+    REQUIRE(external.tray_label() == "Ext");
+    REQUIRE(external.to_json().at("tray_label") == external.tray_label());
+
+    FilamentSpool mixed;
+    mixed.ams_type = static_cast<int>(Slic3r::DevAmsType::AMS_LITE_MIXED);
+    mixed.ams_id = 6;
+    mixed.slot_id = "2";
+    REQUIRE(mixed.tray_label() == "Q3");
+    mixed.slot_id = "2tail";
+    REQUIRE(mixed.tray_label().empty());
+}
+
 // Smoke test: keep at least one TEST_CASE so the binary is non-empty even
 // before STUDIO-17977 Task 1 lands its [colors] cases. Verifies that the
 // existing FilamentSpool serialization round-trip is wired up correctly

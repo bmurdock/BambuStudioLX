@@ -48,11 +48,20 @@ if (MSVC)
     endif ()
 endif ()
 
+# Apply against the extracted Boost tree even when the build lives inside the checkout.
+set(_boost_apply git apply)
+if(IN_GIT_REPO)
+    set(_boost_apply ${CMAKE_COMMAND} -E chdir ${CMAKE_SOURCE_DIR}/.. git apply
+        --directory ${BINARY_DIR_REL}/dep_Boost-prefix/src/dep_Boost)
+endif()
+
 bambustudio_add_cmake_project(Boost
     URL "https://github.com/boostorg/boost/releases/download/boost-1.84.0/boost-1.84.0.tar.gz"
     URL_HASH SHA256=4d27e9efed0f6f152dc28db6430b9d3dfb40c0345da7342eaa5a987dde57bd95
     LIST_SEPARATOR |
-    PATCH_COMMAND git apply --verbose --ignore-space-change --whitespace=fix ${CMAKE_CURRENT_LIST_DIR}/0001-FIX-OBS-cannot-start-streaming-on-MAC.patch
+    PATCH_COMMAND ${_boost_apply} --verbose --ignore-space-change --whitespace=fix
+        ${CMAKE_CURRENT_LIST_DIR}/0001-FIX-OBS-cannot-start-streaming-on-MAC.patch
+        ${CMAKE_CURRENT_LIST_DIR}/0002-fix-locale-header-source-group.patch
     CMAKE_ARGS
         -DBOOST_EXCLUDE_LIBRARIES:STRING=contract|fiber|numpy|wave|test${_boost_ec_extra_excludes}
         -DBOOST_LOCALE_ENABLE_ICU:BOOL=OFF # do not link to libicu, breaks compatibility between distros

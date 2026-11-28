@@ -25,6 +25,18 @@ static bool source_allow_unverified = false;
 #if defined(_MSC_VER) || defined(_WIN32)
 static HMODULE networking_module = NULL;
 static HMODULE source_module = NULL;
+
+static HMODULE load_library_utf8(const std::string &path)
+{
+    const auto native = std::filesystem::absolute(std::filesystem::u8path(path));
+    HMODULE module = ::LoadLibraryExW(native.c_str(), nullptr,
+                                      LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    if (!module) {
+        const DWORD error = ::GetLastError();
+        BOOST_LOG_TRIVIAL(warning) << "LoadLibraryExW failed for " << PathSanitizer::sanitize(path) << ", error = " << error;
+    }
+    return module;
+}
 #else
 static void* networking_module = NULL;
 static void* source_module = NULL;
@@ -183,22 +195,17 @@ std::string NetworkAgent::get_libpath_in_current_directory(std::string library_n
 {
     std::string lib_path;
 #if defined(_MSC_VER) || defined(_WIN32)
-    wchar_t file_name[512];
-    DWORD ret = GetModuleFileNameW(NULL, file_name, 512);
-    if (!ret) {
-        BOOST_LOG_TRIVIAL(info) << boost::format("GetModuleFileNameW return error, can not Load Library for %1%") %library_name;
-        return lib_path;
+    std::wstring file_name(512, L'\0');
+    for (;;) {
+        const DWORD length = GetModuleFileNameW(nullptr, file_name.data(), static_cast<DWORD>(file_name.size()));
+        if (length == 0) return {};
+        if (length < file_name.size()) {
+            file_name.resize(length);
+            break;
+        }
+        file_name.resize(file_name.size() * 2);
     }
-    int size_needed = ::WideCharToMultiByte(0, 0, file_name, wcslen(file_name), nullptr, 0, nullptr, nullptr);
-    std::string file_name_string(size_needed, 0);
-    ::WideCharToMultiByte(0, 0, file_name, wcslen(file_name), file_name_string.data(), size_needed, nullptr, nullptr);
-
-    std::size_t found = file_name_string.find("bambu-studio.exe");
-    if (found == (file_name_string.size() - 16)) {
-        lib_path = library_name + ".dll";
-        lib_path = file_name_string.replace(found, 16, lib_path);
-    }
-#else
+    lib_path = (std::filesystem::path(file_name).parent_path() / (library_name + ".dll")).u8string();
 #endif
     return lib_path;
 }
@@ -208,9 +215,7 @@ int NetworkAgent::initialize_network_module(bool using_backup, bool validate_cer
 {
     //int ret = -1;
     std::string library;
-    std::string data_dir_str = data_dir();
-    boost::filesystem::path data_dir_path(data_dir_str);
-    auto plugin_folder = data_dir_path / "plugins";
+    auto plugin_folder = std::filesystem::u8path(data_dir()) / "plugins";
 
     if (using_backup) {
         plugin_folder = plugin_folder/"backup";
@@ -230,15 +235,13 @@ int NetworkAgent::initialize_network_module(bool using_backup, bool validate_cer
             BOOST_LOG_TRIVIAL(warning) << "Development-only unsigned plugin bypass explicitly enabled";
         }
 #if defined(_MSC_VER) || defined(_WIN32)
-        const auto native = std::filesystem::absolute(std::filesystem::u8path(path)).wstring();
-        return LoadLibraryExW(native.c_str(), nullptr,
-                              LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+        return load_library_utf8(path);
 #else
         return dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
 #endif
     };
 #if defined(_MSC_VER) || defined(_WIN32)
-    library = (plugin_folder / (std::string(BAMBU_NETWORK_LIBRARY) + ".dll")).string();
+    library = (plugin_folder / (std::string(BAMBU_NETWORK_LIBRARY) + ".dll")).u8string();
     networking_module = load_plugin(library);
     if (!networking_module) {
         const auto fallback = get_libpath_in_current_directory(BAMBU_NETWORK_LIBRARY);
@@ -246,9 +249,9 @@ int NetworkAgent::initialize_network_module(bool using_backup, bool validate_cer
     }
 #else
 #if defined(__WXMAC__)
-    library = (plugin_folder / (std::string("lib") + BAMBU_NETWORK_LIBRARY + ".dylib")).string();
+    library = (plugin_folder / (std::string("lib") + BAMBU_NETWORK_LIBRARY + ".dylib")).u8string();
 #else
-    library = (plugin_folder / (std::string("lib") + BAMBU_NETWORK_LIBRARY + ".so")).string();
+    library = (plugin_folder / (std::string("lib") + BAMBU_NETWORK_LIBRARY + ".so")).u8string();
 #endif
     networking_module = load_plugin(library);
 #endif
@@ -557,25 +560,21 @@ void* NetworkAgent::get_bambu_source_entry()
 
     //int ret = -1;
     std::string library;
-    std::string data_dir_str = data_dir();
-    boost::filesystem::path data_dir_path(data_dir_str);
-    auto plugin_folder = data_dir_path / "plugins";
+    auto plugin_folder = std::filesystem::u8path(data_dir()) / "plugins";
 #if defined(_MSC_VER) || defined(_WIN32)
-    library = (plugin_folder / (std::string(BAMBU_SOURCE_LIBRARY) + ".dll")).string();
+    library = (plugin_folder / (std::string(BAMBU_SOURCE_LIBRARY) + ".dll")).u8string();
 #elif defined(__WXMAC__)
-    library = (plugin_folder / (std::string("lib") + BAMBU_SOURCE_LIBRARY + ".dylib")).string();
+    library = (plugin_folder / (std::string("lib") + BAMBU_SOURCE_LIBRARY + ".dylib")).u8string();
 #else
-    library = (plugin_folder / (std::string("lib") + BAMBU_SOURCE_LIBRARY + ".so")).string();
+    library = (plugin_folder / (std::string("lib") + BAMBU_SOURCE_LIBRARY + ".so")).u8string();
 #endif
     if (!source_allow_unverified &&
-        (!VerifyPluginDirectory(plugin_folder.string()) || !VerifyPluginFile(library))) {
+        (!VerifyPluginDirectory(plugin_folder.u8string()) || !VerifyPluginFile(library))) {
         BOOST_LOG_TRIVIAL(error) << "Refusing unauthenticated BambuSource plugin";
         return nullptr;
     }
 #if defined(_MSC_VER) || defined(_WIN32)
-    const auto native = std::filesystem::absolute(std::filesystem::u8path(library)).wstring();
-    source_module = LoadLibraryExW(native.c_str(), nullptr,
-                                  LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    source_module = load_library_utf8(library);
 #else
     source_module = dlopen(library.c_str(), RTLD_NOW | RTLD_LOCAL);
 #endif
