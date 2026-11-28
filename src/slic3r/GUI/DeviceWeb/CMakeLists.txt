@@ -97,23 +97,16 @@ function(prepare_node_env)
 
         message(STATUS "Extracting Node.js...")
         if(WIN32)
-            execute_process(
-                COMMAND powershell -NoProfile -Command
-                        "Expand-Archive -Path '${NODE_CACHE_DIR}/${NODE_ARCHIVE_NAME}' -DestinationPath '${NODE_CACHE_DIR}' -Force"
-                WORKING_DIRECTORY "${NODE_CACHE_DIR}"
-                RESULT_VARIABLE extract_result
-                OUTPUT_VARIABLE extract_output
-                ERROR_VARIABLE extract_error
-            )
+            set(extract_command "${CMAKE_COMMAND}" -E tar)
         else()
-            execute_process(
-                COMMAND tar -xf "${NODE_ARCHIVE_NAME}"
-                WORKING_DIRECTORY "${NODE_CACHE_DIR}"
-                RESULT_VARIABLE extract_result
-                OUTPUT_VARIABLE extract_output
-                ERROR_VARIABLE extract_error
-            )
+            set(extract_command tar)
         endif()
+        execute_process(
+            COMMAND ${extract_command} xf "${NODE_ARCHIVE_NAME}"
+            WORKING_DIRECTORY "${NODE_CACHE_DIR}"
+            RESULT_VARIABLE extract_result
+            ERROR_VARIABLE extract_error
+        )
 
         if(NOT extract_result EQUAL 0)
             message(FATAL_ERROR "Failed to extract Node.js archive: ${extract_error}")
