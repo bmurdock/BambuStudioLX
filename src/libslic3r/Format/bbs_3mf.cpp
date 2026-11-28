@@ -3132,14 +3132,20 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
     // project config; the rest of that config stays unloaded as before.
     void _BBS_3MF_Importer::_extract_external_mixed_from_archive(mz_zip_archive& archive, const mz_zip_archive_file_stat& stat)
     {
+        // Project settings need only a small fraction of this budget, even with many filament presets.
+        constexpr mz_uint64 max_settings_size = 16 * 1024 * 1024;
         if (stat.m_uncomp_size == 0)
             return;
-        std::string buffer((size_t)stat.m_uncomp_size, 0);
-        if (mz_zip_reader_extract_to_mem(&archive, stat.m_file_index, (void*)buffer.data(), (size_t)stat.m_uncomp_size, 0) == 0) {
-            BOOST_LOG_TRIVIAL(warning) << "external mixed filament: failed to read project config";
+        if (stat.m_uncomp_size > max_settings_size) {
+            BOOST_LOG_TRIVIAL(warning) << "external mixed filament: project config exceeds the size limit";
             return;
         }
         try {
+            std::string buffer(static_cast<size_t>(stat.m_uncomp_size), '\0');
+            if (!mz_zip_reader_extract_to_mem(&archive, stat.m_file_index, buffer.data(), buffer.size(), 0)) {
+                BOOST_LOG_TRIVIAL(warning) << "external mixed filament: failed to read project config";
+                return;
+            }
             const nlohmann::json j = nlohmann::json::parse(buffer);
             auto defs_it = j.find("mixed_filament_definitions");
             auto colour_it = j.find("filament_colour");
@@ -3156,7 +3162,7 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             BOOST_LOG_TRIVIAL(info) << "external mixed filament: found definitions, physical_count=" << info.physical_colours.size();
             m_external_mixed = std::move(info);
         } catch (const std::exception& e) {
-            BOOST_LOG_TRIVIAL(warning) << "external mixed filament: invalid project config json, " << e.what();
+            BOOST_LOG_TRIVIAL(warning) << "external mixed filament: could not load project settings, " << e.what();
         }
     }
 
