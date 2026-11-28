@@ -24,19 +24,7 @@ using namespace boost::asio;
 namespace Slic3r {
 namespace GUI {
 
-    class TicketLoginTask {
-    public:
-        enum class Status { Success, Failed, Duplicate };
-        struct Result {
-            Status status{Status::Failed};
-            std::string login_info;
-        };
-
-        static Result perform_sync(const std::string &ticket);
-        static void perform_async(const std::string &ticket, std::function<void(Result)> cb);
-    private:
-        static std::optional<std::string> do_request_login_info(const std::string &ticket);
-    };
+    class TicketLoginGuard;
 
     struct LoginParams {
         std::string ticket;
@@ -50,7 +38,8 @@ namespace GUI {
     };
 
     struct session : public std::enable_shared_from_this<session> {
-        explicit session(boost::asio::ip::tcp::socket s) : socket_(std::move(s)) {}
+        session(boost::asio::ip::tcp::socket s, std::weak_ptr<TicketLoginGuard> ticket_logins)
+            : socket_(std::move(s)), m_ticket_logins(std::move(ticket_logins)) {}
 
         void run() { do_read(); }
 
@@ -88,6 +77,7 @@ namespace GUI {
         boost::asio::ip::tcp::socket socket_;
         boost::beast::flat_buffer buffer_;
         boost::beast::http::request<boost::beast::http::string_body> req_;
+        std::weak_ptr<TicketLoginGuard> m_ticket_logins;
     };
 
 class HttpServer
@@ -99,8 +89,10 @@ public:
     bool is_started() const { return running_.load(); }
     void start();
     void stop();
+    void submit_ticket_login(std::string ticket);
 
 private:
+    void ensure_worker();
     void do_accept();
 
     std::atomic_bool                                                                          running_{false};
@@ -108,6 +100,7 @@ private:
     std::unique_ptr<boost::asio::executor_work_guard<boost::asio::io_context::executor_type>> guard_;
     boost::asio::ip::tcp::acceptor                                                            acceptor_{io_};
     boost::thread                                                                             worker_;
+    std::shared_ptr<TicketLoginGuard>                                                          ticket_logins_;
 };
 }
 };

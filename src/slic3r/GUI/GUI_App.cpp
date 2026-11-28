@@ -5979,13 +5979,7 @@ void GUI_App::handle_script_message(std::string msg)
             }
             if (cmd == "user_ticket_login") {
                 std::string ticket = j["data"]["ticket"];
-                TicketLoginTask::perform_async(ticket, [this](TicketLoginTask::Result result) {
-                    if (m_agent && result.status == TicketLoginTask::Status::Success) {
-                        reset_filament_session();
-                        m_agent->change_user(result.login_info);
-                        if (m_agent->is_user_login()) { request_user_login(1); }
-                    }
-                });
+                m_http_server.submit_ticket_login(std::move(ticket));
             }
         }
     }
