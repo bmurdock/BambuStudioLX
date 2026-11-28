@@ -3,17 +3,22 @@
  * \brief Unit tests of NozzleInventory: layer order, history, rack diameter filter and mirror keys
  *
  * Each test builds a printer preset collection, an in-memory history and a mirror config, so no
- * file or GUI is used. A new inventory on the same history acts as an application restart.
+ * user inventory or GUI is needed. The suite reads the bundled nozzle rules. A new inventory
+ * on the same history acts as an application restart.
  */
 
 #include <catch_main.hpp>
 
+#include "resource_directory_listener.hpp"
 #include "libslic3r/AppConfig.hpp"
 #include "libslic3r/NozzleInventory.hpp"
 #include "libslic3r/Preset.hpp"
 #include "libslic3r/PresetBundle.hpp"
 
 using namespace Slic3r;
+
+using ResourceDirectory = Slic3r::Test::ResourceDirectory;
+CATCH_REGISTER_LISTENER(ResourceDirectory)
 
 namespace {
 
