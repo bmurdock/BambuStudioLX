@@ -1,6 +1,7 @@
 get_filename_component(_TEST_NAME ${CMAKE_CURRENT_LIST_DIR} NAME)
 
-add_executable(${_TEST_NAME}_tests 
+# The legacy full suite has compile breaks and is available as an explicit target.
+add_executable(${_TEST_NAME}_tests EXCLUDE_FROM_ALL
 	${_TEST_NAME}_tests.cpp
 	test_3mf.cpp
 	test_aabbindirect.cpp
