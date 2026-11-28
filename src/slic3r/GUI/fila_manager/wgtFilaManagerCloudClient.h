@@ -23,6 +23,7 @@ public:
     // active plugin call before account changes or owner destruction.
     void reset_session();
     void shutdown();
+    void call_after_for_session(std::function<void()> fn) const;
 
     // POST /my/filament/v2
     void create_spool(const nlohmann::json& body, SuccessFn on_ok, ErrorFn on_err);

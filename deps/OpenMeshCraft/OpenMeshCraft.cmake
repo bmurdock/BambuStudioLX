@@ -4,6 +4,7 @@
 #   CMakeLists.txt.in                - upstream root overlay + wrapper install
 #   OpenMeshCraftConfig.cmake.in     - Config installed into dependency prefix
 #   wrapper/                         - C ABI sources
+#   0001-*.patch through 0003-*.patch       - fixes on top of the fetched source
 #
 # Install tree (CMAKE_PREFIX_PATH):
 #   include/OpenMeshCraft/OpenMeshCraftBoolean.h
@@ -16,10 +17,12 @@
 # does not need CGAL/googletest; prepare only fills empty submodule placeholders
 # (eigen / parallel-hashmap / oneTBB) and vendors {fmt} for GCC9 / old Apple libc++.
 # Linux/mac/AVX compatibility lives in the fetched OpenMeshCraft zip
-# (bambulab/OpenMeshCraft @0e8d12c3, merged PR #2 OMC::format);
-# The local MSVC ARM64 patch fixes the label intrinsic and Windows header scope.
+# (bambulab/OpenMeshCraft @0e8d12c3, merged PR #2 OMC::format). Source fixes are
+# applied as the numbered patches in this directory; do not edit the unzipped
+# .h/.cpp any other way.
 
 set(_OMC_DIR "${CMAKE_CURRENT_LIST_DIR}")
+
 set(_OMC_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/omc_gen")
 file(MAKE_DIRECTORY "${_OMC_GEN_DIR}")
 set(_OMC_PATCH_COMMAND git apply)
@@ -245,14 +248,13 @@ if(MPFR_PKG)
   list(APPEND _OMC_DEPENDS ${MPFR_PKG})
 endif()
 
-set(_OMC_SIMD_ARGS "")
+set(_OMC_SIMD_ARGS
+  -DOMC_CMAKE_ENABLE_AVX=OFF
+  -DOMC_CMAKE_ENABLE_AVX2=OFF
+  -DOMC_CMAKE_ENABLE_FMA=OFF
+)
 if(APPLE)
-  set(_OMC_SIMD_ARGS
-    -DOMC_CMAKE_ENABLE_SSE2=OFF
-    -DOMC_CMAKE_ENABLE_AVX=OFF
-    -DOMC_CMAKE_ENABLE_AVX2=OFF
-    -DOMC_CMAKE_ENABLE_FMA=OFF
-  )
+  list(APPEND _OMC_SIMD_ARGS -DOMC_CMAKE_ENABLE_SSE2=OFF)
 endif()
 
 # MSVC has std::format; GCC 9 / older Apple libc++ use vendored {fmt}.
@@ -270,8 +272,7 @@ bambustudio_add_cmake_project(OpenMeshCraft
   URL https://github.com/bambulab/OpenMeshCraft/archive/0e8d12c3df54804393593ab5d86c05caa340cbee.zip
   URL_HASH SHA256=632CD806CE932D6A1D76DF0E86ECF8BFC22480E76F80A638A28474F5262E2B9E
   ${_OMC_DEPENDS}
-  PATCH_COMMAND ${_OMC_PATCH_COMMAND} ${_OMC_PATCH_DIRECTORY} --verbose ${_OMC_DIR}/0001-fix-msvc-arm64.patch
-  COMMAND ${CMAKE_COMMAND}
+  PATCH_COMMAND ${CMAKE_COMMAND}
     -DOMC_SOURCE_DIR=<SOURCE_DIR>
     -P ${_OMC_GEN_DIR}/prepare_source.cmake
   COMMAND ${CMAKE_COMMAND} -E copy
@@ -286,6 +287,13 @@ bambustudio_add_cmake_project(OpenMeshCraft
   COMMAND ${CMAKE_COMMAND} -E copy
     ${_OMC_DIR}/OpenMeshCraftConfig.cmake.in
     <SOURCE_DIR>/OpenMeshCraftConfig.cmake.in
+  # 0001: coplanar input crashes/hangs; 0002: coincident face winding, no input
+  # limit, labeled arrangement export (used by wrapper/OpenMeshCraftBoolean.cpp).
+  COMMAND ${_OMC_PATCH_COMMAND} ${_OMC_PATCH_DIRECTORY} --verbose --ignore-space-change --whitespace=fix
+    ${_OMC_DIR}/0001-OpenMeshCraft-coplanar-crash-fix.patch
+    ${_OMC_DIR}/0002-OpenMeshCraft-coincident-winding-labels-export.patch
+  COMMAND ${_OMC_PATCH_COMMAND} ${_OMC_PATCH_DIRECTORY} --verbose
+    ${_OMC_DIR}/0003-fix-msvc-arm64.patch
   CMAKE_ARGS
     -DOMC_BUILD_TEST=OFF
     -DOMC_MASTER_PROJECT=OFF
